@@ -17,7 +17,20 @@ Finds an airport or airbase in OpenStreetMap (OSM) and makes an annotated image.
 
 Both modes also write a CSV and a JSON file containing **all** measurements: runways, aprons, terminals, hangars and tower distances.
 
-## Requirements
+## Windows executables (no Python needed)
+
+Download from the [Releases page](https://github.com/zerosakagi/airport-apron-extractor/releases):
+
+| File | What it is |
+|---|---|
+| `AirportApronExtractor.exe` | The desktop app. Double-click to start. |
+| `airport-apron-extractor-cli.exe` | The command line tool. Run it in a terminal with the same options as the Python script, e.g. `.\airport-apron-extractor-cli.exe WIHH` |
+
+- Both write `output\` and `_tile_cache\` next to the `.exe` (the CLI: in the current folder).
+- They are unsigned. Windows SmartScreen may warn on first start ("More info" → "Run anyway"), and some antivirus tools flag PyInstaller builds. If you prefer, build them yourself from the source: `pip install pyinstaller`, then `.\build_exe.ps1`.
+- Internet access is still needed (see the services below).
+
+## Requirements (Python version)
 
 - Python 3.8+ with `requests` and `Pillow`. No API keys and no GIS libraries.
 

@@ -19,7 +19,13 @@ from PIL import Image, ImageTk
 
 import airport_apron_extractor as core
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+# Folder for output/ and _tile_cache/: next to the .exe when frozen by PyInstaller
+# (a one-file .exe runs from a temporary folder that is deleted on exit),
+# otherwise next to this script.
+if getattr(sys, "frozen", False):
+    HERE = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def open_path(path):

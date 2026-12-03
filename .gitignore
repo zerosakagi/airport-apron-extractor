@@ -1,3 +1,5 @@
 _tile_cache/
 __pycache__/
 output/
+build/
+dist/

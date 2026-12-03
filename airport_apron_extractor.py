@@ -47,7 +47,7 @@ from datetime import datetime, timezone
 import requests
 from PIL import Image, ImageDraw, ImageFont
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 USER_AGENT = f"airport-apron-extractor/{__version__} (study tool; python-requests)"
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
