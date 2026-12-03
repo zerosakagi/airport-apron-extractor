@@ -87,30 +87,37 @@ SESSION = requests.Session()
 SESSION.headers["User-Agent"] = USER_AGENT
 
 
+LOG_SINK = None  # the GUI sets this to a callable(msg) to capture progress messages
+
+
 def log(msg):
-    print(msg, file=sys.stderr, flush=True)
+    if LOG_SINK is not None:
+        LOG_SINK(msg)
+    else:
+        print(msg, file=sys.stderr, flush=True)
 
 
 # --------------------------------------------------------------------------
 # Network
 # --------------------------------------------------------------------------
 def overpass(query):
-    last_err = None
+    errors = {}
     for url in OVERPASS_URLS:
         for attempt in range(2):
             try:
                 r = SESSION.post(url, data={"data": query}, timeout=200)
                 if r.status_code == 200:
                     return r.json()
-                last_err = f"{url}: HTTP {r.status_code}"
+                errors[url] = f"HTTP {r.status_code}"
                 if r.status_code in (429, 504):
                     time.sleep(5 * (attempt + 1))
                     continue
                 break
             except (requests.RequestException, ValueError) as e:
-                last_err = f"{url}: {e}"
+                errors[url] = type(e).__name__
                 break
-    raise RuntimeError(f"All Overpass endpoints failed. Last error: {last_err}")
+    detail = "; ".join(f"{u.split('/')[2]}: {m}" for u, m in errors.items())
+    raise RuntimeError(f"All Overpass endpoints failed ({detail}). They are often busy - try again in a few minutes.")
 
 
 def element_name(tags):
@@ -1084,7 +1091,7 @@ def slugify(s):
 
 
 # --------------------------------------------------------------------------
-def main(argv=None):
+def build_parser():
     ap = argparse.ArgumentParser(description="Highlight runway/apron/terminal/hangar/tower of an airport from OSM.")
     ap.add_argument("airport", help='Airport/airbase name, or ICAO (e.g. WIHH) / IATA (e.g. HLP) code')
     ap.add_argument("--pick", type=int, default=1, help="Which search candidate to use (1-based, default 1)")
@@ -1103,21 +1110,11 @@ def main(argv=None):
     ap.add_argument("--no-hangar-labels", action="store_true", help="Do not label hangars on the map")
     ap.add_argument("--max-rows", type=int, default=20, help="Max apron/hangar rows in the panel (default 20); full list is in the CSV")
     ap.add_argument("--max-tiles", type=int, default=300, help="Max basemap tiles to download (default 300)")
-    args = ap.parse_args(argv)
+    return ap
 
-    log(f'Searching for "{args.airport}" ...')
-    cands = find_candidates(args.airport)
-    if not cands:
-        log("No aerodrome found. Try the ICAO code, the official name, or add the city name.")
-        return 2
-    for i, c in enumerate(cands, 1):
-        log(f"  [{i}] {c['label']}  ({c['osm_type']}/{c['osm_id']}, {c['lat']:.4f},{c['lon']:.4f})")
-    if args.list:
-        return 0
-    if not 1 <= args.pick <= len(cands):
-        log(f"--pick must be 1..{len(cands)}")
-        return 2
-    cand = cands[args.pick - 1]
+
+def run(args, cand):
+    """Process one search candidate. Returns (image_path, csv_path, json_path, counts)."""
     log(f"Using [{args.pick}] {cand['label']}")
 
     ad_el, ad_gtype, ad_geom = fetch_aerodrome(cand)
@@ -1182,9 +1179,25 @@ def main(argv=None):
 
     counts = {k: sum(1 for f in feats if f["kind"] == k) for k in STYLE}
     log(f"Found: {counts}")
-    print(out_img)
-    print(base_path + "_measurements.csv")
-    print(base_path + "_measurements.json")
+    return out_img, base_path + "_measurements.csv", base_path + "_measurements.json", counts
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    log(f'Searching for "{args.airport}" ...')
+    cands = find_candidates(args.airport)
+    if not cands:
+        log("No aerodrome found. Try the ICAO code, the official name, or add the city name.")
+        return 2
+    for i, c in enumerate(cands, 1):
+        log(f"  [{i}] {c['label']}  ({c['osm_type']}/{c['osm_id']}, {c['lat']:.4f},{c['lon']:.4f})")
+    if args.list:
+        return 0
+    if not 1 <= args.pick <= len(cands):
+        log(f"--pick must be 1..{len(cands)}")
+        return 2
+    for path in run(args, cands[args.pick - 1])[:3]:
+        print(path)
     return 0
 
 

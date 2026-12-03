@@ -1,6 +1,10 @@
 # Airport apron extractor
 
-`airport_apron_extractor.py` finds an airport or airbase in OpenStreetMap (OSM) and makes an annotated image.
+Finds an airport or airbase in OpenStreetMap (OSM) and makes an annotated image. Use it as a desktop app (`airport_apron_extractor_gui.py`) or from the command line (`airport_apron_extractor.py`).
+
+![Sample output: Halim Perdanakusuma (WIHH)](docs/sample_WIHH.jpg)
+
+*Sample output for Halim Perdanakusuma (WIHH), default simple mode. OSM data as of December 2026; not surveyed.*
 
 **Default image (simple):** only the essentials are highlighted.
 
@@ -32,7 +36,22 @@ Both modes also write a CSV and a JSON file containing **all** measurements: run
 
 Only the airport name or code is sent to these services. No local documents are uploaded.
 
-## Usage
+## Desktop app (GUI)
+
+```powershell
+python airport_apron_extractor_gui.py
+```
+
+![The desktop app](docs/gui.jpg)
+
+1. Type a name, ICAO or IATA code and press **Search** (or Enter).
+2. Pick the right match from the list.
+3. Set the options if needed: basemap, format, map size, a tower position, the detailed image.
+4. Press **Generate image** (or double-click the match). The result is shown in the window; **Open image** and **Open folder** open the files.
+
+The GUI uses tkinter, which comes with Python, so it needs nothing beyond `requirements.txt`. It writes the same image, CSV and JSON files as the command line.
+
+## Command line
 
 Run from this folder:
 
@@ -96,3 +115,5 @@ Outputs go to `output/<ICAO>_<name>.png`, `..._measurements.csv` and `..._measur
 ## Outputs and git
 
 Generated files in `output/` are **not tracked by git** (see `.gitignore`). Re-create any image by running the tool again. For example, `python airport_apron_extractor.py WIHH` gives the Halim sample.
+
+The two README pictures in `docs/` are the only images tracked: a reduced copy of the Halim output, and a screenshot of the GUI.
