@@ -35,6 +35,7 @@ IMPORTANT LIMITS
 
 import argparse
 import csv
+import hashlib
 import io
 import json
 import math
@@ -47,7 +48,7 @@ from datetime import datetime, timezone
 import requests
 from PIL import Image, ImageDraw, ImageFont
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 USER_AGENT = f"airport-apron-extractor/{__version__} (study tool; python-requests)"
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
@@ -100,7 +101,36 @@ def log(msg):
 # --------------------------------------------------------------------------
 # Network
 # --------------------------------------------------------------------------
+OVERPASS_CACHE = {"dir": None, "max_age_s": 7 * 86400, "refresh": False}  # set by run()
+
+
 def overpass(query):
+    """Run an Overpass query. Replies are cached on disk (default 7 days), so re-rendering
+    the same airport with other display options needs no download."""
+    cpath = None
+    if OVERPASS_CACHE["dir"]:
+        cpath = os.path.join(OVERPASS_CACHE["dir"], hashlib.sha1(query.encode("utf-8")).hexdigest() + ".json")
+        if (not OVERPASS_CACHE["refresh"] and os.path.exists(cpath)
+                and time.time() - os.path.getmtime(cpath) < OVERPASS_CACHE["max_age_s"]):
+            try:
+                with open(cpath, encoding="utf-8") as fh:
+                    data = json.load(fh)
+                log("  (OSM data from local cache; use --refresh for a fresh download)")
+                return data
+            except (OSError, ValueError):
+                pass
+    data = _overpass_download(query)
+    if cpath:
+        try:
+            os.makedirs(os.path.dirname(cpath), exist_ok=True)
+            with open(cpath, "w", encoding="utf-8") as fh:
+                json.dump(data, fh)
+        except OSError:
+            pass
+    return data
+
+
+def _overpass_download(query):
     errors = {}
     for url in OVERPASS_URLS:
         for attempt in range(2):
@@ -809,6 +839,26 @@ def render(airport, feats, towers, bounds_ll, args, out_png, ad_rings_ll):
     d.text((x0s, y0s - 6), "0", font=f_sm, fill=(255, 255, 255), anchor="lb")
     d.text((x0s + bar_px, y0s - 6), lab, font=f_sm, fill=(255, 255, 255), anchor="mb")
 
+    if args.no_panel:
+        # Map only. Data/imagery credit stays on the image (ODbL and Esri terms require it).
+        f_cr = load_font(max(12, int(W / 160)))
+        credit = "(c) OpenStreetMap contributors, ODbL"
+        if bm["url"]:
+            credit += "  |  " + bm["credit"].split(",")[0]
+        credit += "  |  Not surveyed. Not for ops use."
+        bb = d.textbbox((0, 0), credit, font=f_cr)
+        tw, th = bb[2] - bb[0], bb[3] - bb[1]
+        light = args.theme == "light"
+        d.rectangle([W - tw - 22, H - th - 18, W, H],
+                    fill=(255, 255, 255, 200) if light else (0, 0, 0, 170))
+        d.text((W - 11, H - 9), credit, font=f_cr, fill=(30, 30, 30) if light else (230, 230, 230), anchor="rb")
+        out = base.convert("RGB")
+        if args.format == "jpg":
+            out.save(out_png, quality=92)
+        else:
+            out.save(out_png, optimize=True)
+        return z, mpp
+
     # ---------------- side panel ----------------
     PW = 520 if simple else 760
     f_t = load_font(30, True)
@@ -900,20 +950,34 @@ def render(airport, feats, towers, bounds_ll, args, out_png, ad_rings_ll):
             total_h += ln[1]
         elif ln[0] == "legend":
             total_h += ((len(legend_kinds) + leg_cols - 1) // leg_cols) * 28
+    light = args.theme == "light"
+
+    def tc(c):
+        """Panel text colour for the theme. The panel content is written for the dark theme;
+        the light theme maps it: white/grey text to dark, accent colours darkened for contrast."""
+        c = tuple(c[:3])
+        if not light:
+            return c
+        if c[0] == c[1] == c[2]:
+            return (25, 25, 25) if c[0] >= 220 else (95, 95, 95)
+        if c == (255, 150, 150):
+            return (185, 30, 30)
+        return tuple(int(v * 0.6) for v in c)
+
     canvas_h = max(H, total_h + 20)
-    canvas = Image.new("RGB", (W + PW, canvas_h), (24, 27, 31))
+    canvas = Image.new("RGB", (W + PW, canvas_h), (250, 250, 250) if light else (24, 27, 31))
     canvas.paste(base.convert("RGB"), (0, 0))
     cd = ImageDraw.Draw(canvas)
     x0, y = W + 28, 28
     for ln in lines:
         if ln[0] == "text":
             _, text, font, color, gap = ln
-            cd.text((x0, y), text, font=font, fill=color)
+            cd.text((x0, y), text, font=font, fill=tc(color))
             y += line_h(font) + gap
         elif ln[0] == "row":
             _, cells, cols, font, color = ln
             for c, xo in zip(cells, cols):
-                cd.text((x0 + xo, y), str(c), font=font, fill=color)
+                cd.text((x0 + xo, y), str(c), font=font, fill=tc(color))
             y += line_h(font)
         elif ln[0] == "space":
             y += ln[1]
@@ -921,8 +985,9 @@ def render(airport, feats, towers, bounds_ll, args, out_png, ad_rings_ll):
             for i, k in enumerate(legend_kinds):
                 lx = x0 + (i % leg_cols) * leg_dx
                 ly = y + (i // leg_cols) * 28
-                cd.rectangle([lx, ly + 2, lx + 30, ly + 20], fill=STYLE[k][1], outline=(255, 255, 255))
-                cd.text((lx + 42, ly), STYLE[k][2], font=f_b, fill=(230, 230, 230))
+                cd.rectangle([lx, ly + 2, lx + 30, ly + 20], fill=STYLE[k][1],
+                             outline=(60, 60, 60) if light else (255, 255, 255))
+                cd.text((lx + 42, ly), STYLE[k][2], font=f_b, fill=tc((230, 230, 230)))
             y += ((len(legend_kinds) + leg_cols - 1) // leg_cols) * 28
 
     if args.format == "jpg":
@@ -1106,6 +1171,12 @@ def build_parser():
     ap.add_argument("--no-clip", action="store_true", help="Do not clip features to the aerodrome boundary")
     ap.add_argument("--full", action="store_true",
                     help="Detailed image: also terminals, hangars, taxiways, boundary, tower distances")
+    ap.add_argument("--no-panel", action="store_true",
+                    help="Map only, without the information panel (measurements still go to CSV/JSON)")
+    ap.add_argument("--theme", choices=["dark", "light"], default="dark",
+                    help="Information panel colour: dark (black, default) or light (white)")
+    ap.add_argument("--refresh", action="store_true",
+                    help="Download fresh OSM data instead of using the local cache (kept 7 days)")
     ap.add_argument("--no-taxiways", action="store_true", help="Do not draw taxiways")
     ap.add_argument("--no-hangar-labels", action="store_true", help="Do not label hangars on the map")
     ap.add_argument("--max-rows", type=int, default=20, help="Max apron/hangar rows in the panel (default 20); full list is in the CSV")
@@ -1115,6 +1186,8 @@ def build_parser():
 
 def run(args, cand):
     """Process one search candidate. Returns (image_path, csv_path, json_path, counts)."""
+    OVERPASS_CACHE["dir"] = os.path.join(args.cache_dir, "overpass")
+    OVERPASS_CACHE["refresh"] = args.refresh
     log(f"Using [{args.pick}] {cand['label']}")
 
     ad_el, ad_gtype, ad_geom = fetch_aerodrome(cand)
@@ -1184,6 +1257,8 @@ def run(args, cand):
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    OVERPASS_CACHE["dir"] = os.path.join(args.cache_dir, "overpass")
+    OVERPASS_CACHE["refresh"] = args.refresh
     log(f'Searching for "{args.airport}" ...')
     cands = find_candidates(args.airport)
     if not cands:

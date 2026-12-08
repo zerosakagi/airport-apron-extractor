@@ -59,7 +59,7 @@ python airport_apron_extractor_gui.py
 
 1. Type a name, ICAO or IATA code and press **Search** (or Enter).
 2. Pick the right match from the list.
-3. Set the options if needed: basemap, format, map size, a tower position, the detailed image.
+3. Set the options if needed: basemap, format, map size, a tower position, the detailed image, the information panel on or off, and its colour (black or white).
 4. Press **Generate image** (or double-click the match). The result is shown in the window; **Open image** and **Open folder** open the files.
 
 The GUI uses tkinter, which comes with Python, so it needs nothing beyond `requirements.txt`. It writes the same image, CSV and JSON files as the command line.
@@ -94,12 +94,15 @@ python airport_apron_extractor.py "Halim" --pick 3 --basemap osm --format jpg
 | `--format png\|jpg` | Image format |
 | `--tower=LAT,LON` | Set the tower position by hand, if OSM has no tower or has it wrong. Write it with `=` so a negative latitude isn't read as an option. |
 | `--full` | Detailed image (terminals, hangars, taxiways, boundary, tower distance lines) |
+| `--no-panel` | Map only, without the information panel. A small data credit stays in the corner; measurements still go to the CSV/JSON. |
+| `--theme dark\|light` | Information panel colour: `dark` (black, default) or `light` (white) |
+| `--refresh` | Download fresh OSM data. Otherwise OSM replies are reused from the local cache for 7 days, so changing only the display options (panel, colour, basemap, size) is fast and works even when the Overpass servers are busy. |
 | `--no-clip` | Keep features outside the aerodrome boundary |
 | `--no-taxiways`, `--no-hangar-labels` | Declutter the `--full` image |
 | `--max-rows N` | Rows per apron table (and hangar table, in `--full`) in the image. The full list is always in the CSV. |
 | `--out DIR` | Output folder (default `output/`) |
 
-Outputs go to `output/<ICAO>_<name>.png`, `..._measurements.csv` and `..._measurements.json`. Map tiles are cached in `_tile_cache/`. Git ignores both folders.
+Outputs go to `output/<ICAO>_<name>.png`, `..._measurements.csv` and `..._measurements.json`. Map tiles and OSM replies are cached in `_tile_cache/`. Git ignores both folders.
 
 ## How measurements are made
 

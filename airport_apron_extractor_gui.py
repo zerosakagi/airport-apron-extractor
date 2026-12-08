@@ -57,6 +57,7 @@ class App(tk.Tk):
         self._preview_tk = None
 
         core.LOG_SINK = lambda msg: self.q.put(("log", msg))
+        core.OVERPASS_CACHE["dir"] = os.path.join(HERE, "_tile_cache", "overpass")
         self._build()
         self.after(100, self._poll)
 
@@ -93,6 +94,8 @@ class App(tk.Tk):
         self.size_var = tk.IntVar(value=2000)
         self.full_var = tk.BooleanVar(value=False)
         self.clip_var = tk.BooleanVar(value=True)
+        self.panel_var = tk.BooleanVar(value=True)
+        self.theme_var = tk.StringVar(value="dark")
         self.tower_var = tk.StringVar()
         self.out_var = tk.StringVar(value="output")  # relative paths are next to this script
 
@@ -116,6 +119,15 @@ class App(tk.Tk):
                         variable=self.full_var).pack(anchor="w", pady=(4, 0))
         ttk.Checkbutton(opt, text="Clip features to the aerodrome boundary",
                         variable=self.clip_var).pack(anchor="w")
+        ttk.Checkbutton(opt, text="Show information panel", variable=self.panel_var,
+                        command=self._panel_toggled).pack(anchor="w")
+        trow = ttk.Frame(opt)
+        trow.pack(anchor="w", padx=(22, 0))
+        ttk.Label(trow, text="Panel colour:").pack(side="left")
+        self.theme_btns = [ttk.Radiobutton(trow, text=t, value=v, variable=self.theme_var)
+                           for t, v in (("Black", "dark"), ("White", "light"))]
+        for b in self.theme_btns:
+            b.pack(side="left", padx=(6, 0))
 
         ttk.Label(opt, text="Output folder:").pack(anchor="w", pady=(6, 0))
         orow = ttk.Frame(opt)
@@ -161,6 +173,11 @@ class App(tk.Tk):
         d = os.path.join(HERE, self.out_var.get().strip() or "output")  # absolute d is kept as is
         os.makedirs(d, exist_ok=True)
         return d
+
+    def _panel_toggled(self):
+        state = "normal" if self.panel_var.get() else "disabled"
+        for b in self.theme_btns:
+            b.configure(state=state)
 
     def browse_out(self):
         d = filedialog.askdirectory(initialdir=self._out_dir())
@@ -299,6 +316,9 @@ class App(tk.Tk):
             argv.append("--full")
         if not self.clip_var.get():
             argv.append("--no-clip")
+        if not self.panel_var.get():
+            argv.append("--no-panel")
+        argv += ["--theme", self.theme_var.get()]
         args = core.build_parser().parse_args(argv)
 
         self.result = None
