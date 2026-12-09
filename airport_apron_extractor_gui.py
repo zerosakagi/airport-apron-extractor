@@ -250,8 +250,12 @@ class App(tk.Tk):
                     self._log("ERROR: " + data)
                     msg = data
                     if "Overpass" in data:
-                        msg = ("The free OpenStreetMap (Overpass) servers are busy or down.\n"
-                               "Wait a few minutes and press Generate again.\n\n" + data)
+                        msg = ("The free OpenStreetMap (Overpass) servers are busy or down,\n"
+                               "even after several retries. Try again later.\n\n"
+                               "Tips while they are down:\n"
+                               " - Airports you generated before still work (saved data is used).\n"
+                               " - Search by name (e.g. 'Halim') instead of the ICAO code:\n"
+                               "   name search uses another service.\n\n" + data)
                     self._placeholder("Failed - see the log on the left.")
                     messagebox.showerror("Error", msg)
         except queue.Empty:

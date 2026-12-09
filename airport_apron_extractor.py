@@ -48,7 +48,7 @@ from datetime import datetime, timezone
 import requests
 from PIL import Image, ImageDraw, ImageFont
 
-__version__ = "1.2.0"
+__version__ = "1.2.1"
 
 USER_AGENT = f"airport-apron-extractor/{__version__} (study tool; python-requests)"
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
@@ -101,25 +101,41 @@ def log(msg):
 # --------------------------------------------------------------------------
 # Network
 # --------------------------------------------------------------------------
-OVERPASS_CACHE = {"dir": None, "max_age_s": 7 * 86400, "refresh": False}  # set by run()
+OVERPASS_CACHE = {"dir": None, "max_age_s": 7 * 86400, "refresh": False}  # set by run()/main()
+OVERPASS_ROUNDS = 3              # passes over all servers before giving up
+OVERPASS_WAITS_S = (20, 45)      # pause before pass 2 and pass 3
+
+
+def _read_cache(cpath):
+    try:
+        with open(cpath, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
 
 
 def overpass(query):
     """Run an Overpass query. Replies are cached on disk (default 7 days), so re-rendering
-    the same airport with other display options needs no download."""
+    the same airport with other display options needs no download. If every server fails,
+    an older cached reply is used when there is one."""
     cpath = None
     if OVERPASS_CACHE["dir"]:
         cpath = os.path.join(OVERPASS_CACHE["dir"], hashlib.sha1(query.encode("utf-8")).hexdigest() + ".json")
         if (not OVERPASS_CACHE["refresh"] and os.path.exists(cpath)
                 and time.time() - os.path.getmtime(cpath) < OVERPASS_CACHE["max_age_s"]):
-            try:
-                with open(cpath, encoding="utf-8") as fh:
-                    data = json.load(fh)
+            data = _read_cache(cpath)
+            if data is not None:
                 log("  (OSM data from local cache; use --refresh for a fresh download)")
                 return data
-            except (OSError, ValueError):
-                pass
-    data = _overpass_download(query)
+    try:
+        data = _overpass_download(query)
+    except RuntimeError:
+        stale = _read_cache(cpath) if cpath and os.path.exists(cpath) else None
+        if stale is None:
+            raise
+        age_d = (time.time() - os.path.getmtime(cpath)) / 86400
+        log(f"  Overpass servers unavailable - using cached OSM data from {age_d:.0f} day(s) ago.")
+        return stale
     if cpath:
         try:
             os.makedirs(os.path.dirname(cpath), exist_ok=True)
@@ -130,24 +146,46 @@ def overpass(query):
     return data
 
 
+def _overpass_try(url, query):
+    """One request. Returns (data, None) on success or (None, short reason) on failure."""
+    try:
+        r = SESSION.post(url, data={"data": query}, timeout=200)
+    except requests.RequestException as e:
+        return None, type(e).__name__
+    if r.status_code != 200:
+        return None, f"HTTP {r.status_code}"
+    try:
+        data = r.json()
+    except ValueError:
+        # Overpass reports some failures as an HTML page with status 200
+        m = re.search(r"Error</strong>:\s*([^<]+)", r.text)
+        return None, "server error: " + (m.group(1).strip()[:60] if m else "not JSON")
+    remark = data.get("remark") or ""
+    if "error" in remark.lower():
+        # e.g. "runtime error: Query timed out" - the data would be incomplete
+        return None, "server error: " + remark.strip()[:60]
+    return data, None
+
+
 def _overpass_download(query):
     errors = {}
-    for url in OVERPASS_URLS:
-        for attempt in range(2):
-            try:
-                r = SESSION.post(url, data={"data": query}, timeout=200)
-                if r.status_code == 200:
-                    return r.json()
-                errors[url] = f"HTTP {r.status_code}"
-                if r.status_code in (429, 504):
-                    time.sleep(5 * (attempt + 1))
-                    continue
-                break
-            except (requests.RequestException, ValueError) as e:
-                errors[url] = type(e).__name__
-                break
+    for rnd in range(OVERPASS_ROUNDS):
+        if rnd:
+            wait = OVERPASS_WAITS_S[min(rnd - 1, len(OVERPASS_WAITS_S) - 1)]
+            log(f"  All Overpass servers busy; retrying in {wait} s (attempt {rnd + 1}/{OVERPASS_ROUNDS}) ...")
+            time.sleep(wait)
+        for url in list(OVERPASS_URLS):
+            data, why = _overpass_try(url, query)
+            if data is not None:
+                if OVERPASS_URLS[0] != url:  # try the server that answered first next time
+                    OVERPASS_URLS.remove(url)
+                    OVERPASS_URLS.insert(0, url)
+                return data
+            errors[url] = why
+            log(f"  {url.split('/')[2]}: {why}")
     detail = "; ".join(f"{u.split('/')[2]}: {m}" for u, m in errors.items())
-    raise RuntimeError(f"All Overpass endpoints failed ({detail}). They are often busy - try again in a few minutes.")
+    raise RuntimeError(f"All Overpass servers failed after {OVERPASS_ROUNDS} attempts ({detail}). "
+                       "The free servers are overloaded or down - try again later.")
 
 
 def element_name(tags):
@@ -1175,6 +1213,8 @@ def build_parser():
                     help="Map only, without the information panel (measurements still go to CSV/JSON)")
     ap.add_argument("--theme", choices=["dark", "light"], default="dark",
                     help="Information panel colour: dark (black, default) or light (white)")
+    ap.add_argument("--overpass-url", action="append", metavar="URL",
+                    help="Extra Overpass API interpreter URL to try first (can be repeated)")
     ap.add_argument("--refresh", action="store_true",
                     help="Download fresh OSM data instead of using the local cache (kept 7 days)")
     ap.add_argument("--no-taxiways", action="store_true", help="Do not draw taxiways")
@@ -1257,6 +1297,8 @@ def run(args, cand):
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    for u in reversed(args.overpass_url or []):
+        OVERPASS_URLS.insert(0, u)
     OVERPASS_CACHE["dir"] = os.path.join(args.cache_dir, "overpass")
     OVERPASS_CACHE["refresh"] = args.refresh
     log(f'Searching for "{args.airport}" ...')

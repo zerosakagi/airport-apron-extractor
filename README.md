@@ -96,6 +96,7 @@ python airport_apron_extractor.py "Halim" --pick 3 --basemap osm --format jpg
 | `--full` | Detailed image (terminals, hangars, taxiways, boundary, tower distance lines) |
 | `--no-panel` | Map only, without the information panel. A small data credit stays in the corner; measurements still go to the CSV/JSON. |
 | `--theme dark\|light` | Information panel colour: `dark` (black, default) or `light` (white) |
+| `--overpass-url=URL` | Another Overpass API server to try first (can be repeated) |
 | `--refresh` | Download fresh OSM data. Otherwise OSM replies are reused from the local cache for 7 days, so changing only the display options (panel, colour, basemap, size) is fast and works even when the Overpass servers are busy. |
 | `--no-clip` | Keep features outside the aerodrome boundary |
 | `--no-taxiways`, `--no-hangar-labels` | Declutter the `--full` image |
@@ -119,6 +120,11 @@ Outputs go to `output/<ICAO>_<name>.png`, `..._measurements.csv` and `..._measur
 - All features come from **volunteer OSM mapping**. A feature that isn't mapped doesn't appear. Halim (WIHH) and Soekarno-Hatta (WIII) have **no control tower in OSM**, so add one with `--tower=`.
 - "Apron area" is the **gross mapped `aeroway=apron` polygon**. Usable stand area, clearances, restrictions and markings are **UNKNOWN** from OSM.
 - Military parts of airbases are often mapped incompletely.
+- **The free Overpass servers are sometimes overloaded or down** for hours. The tool then tries every server up to 3 times (about 1–2 minutes, shown in the log). If they all fail:
+  - an airport you generated before still works: its saved OSM data is used, even when older than 7 days, and the log says so;
+  - searching by **name** still works (it uses Photon/Nominatim); searching by **ICAO/IATA code** needs Overpass;
+  - you can add another Overpass server with `--overpass-url=URL`;
+  - otherwise try again later.
 - Nothing here is surveyed or official data. **Not for operational, flight-planning or certification use.** For official data, use the AIP / aerodrome chart from the relevant authority.
 
 ## Licence
